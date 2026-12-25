@@ -78,10 +78,12 @@ jobs:
       - name: an empty current config is refused
         run: |
           printf 'events {}\nhttp {}\n' > /tmp/empty.conf
+          # `|| rc=$?` and not a bare call: steps run under `bash -e`, so the
+          # expected non-zero exit would abort the step before it is read.
+          rc=0
           python guard/cli.py --current /tmp/empty.conf \
             --candidate fixtures/candidates/dropped-blocks.nginx.conf \
-            --no-color > /dev/null 2>&1
-          rc=$?
+            --no-color > /dev/null 2>&1 || rc=$?
           if [ "$rc" != "2" ]; then echo "expected exit 2, got $rc"; exit 1; fi
           echo "refused, as it should"
 
