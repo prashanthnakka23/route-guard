@@ -1,0 +1,13 @@
+[tool.ruff]
+line-length = 90
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "RUF"]
+ignore = ["E501", "RUF001"]
+
+[tool.ruff.lint.per-file-ignores]
+# sys.path.insert before imports: the package is meant to be dropped onto a
+# proxy host and run, not pip-installed.
+"guard/cli.py" = ["E402"]
+"eval/cases.py" = ["E402"]

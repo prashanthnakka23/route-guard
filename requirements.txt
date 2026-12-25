@@ -1,0 +1,11 @@
+# Nothing. On purpose.
+#
+# This runs on a reverse-proxy host in a deploy pipeline, where installing a
+# Python package means a change request. A gate that cannot be installed does
+# not get installed, and then nobody checks the config at all.
+#
+# nginx itself is optional but strongly preferred: with it, the route table is
+# read from `nginx -T`, which is the merged config nginx will actually run.
+# Without it the files are parsed directly and the report says so.
+#
+# CI asserts the stdlib-only claim and runs the whole suite against real nginx.
