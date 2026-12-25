@@ -107,7 +107,7 @@ def read(paths, host: str | None = None,
     out: dict = defaultdict(lambda: defaultdict(int))
     seen_any, seen_host = 0, 0
 
-    for p in ([paths] if isinstance(paths, (str, Path)) else paths):
+    for p in ([paths] if isinstance(paths, str | Path) else paths):
         f = Path(p)
         with _open(f) as fh:
             for line in fh:
