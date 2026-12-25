@@ -1,0 +1,21 @@
+{
+  "_comment": "Request counts per host and location over the last 24h, from access logs. Any host absent here has no recorded traffic.",
+  "hrms.example.internal":      {"/": 184203, "/healthz": 2880},
+  "dealcraft.example.internal": {"/": 44120,  "/healthz": 2880},
+  "flightdeck.example.internal":{"/": 9881,   "/healthz": 2880},
+  "lms.example.internal":       {"/": 60412,  "/healthz": 2880},
+  "einvoice.example.internal":  {"/": 31004,  "/healthz": 2880},
+  "payroll.example.internal":   {"/": 8120,   "/healthz": 2880},
+  "assets.example.internal":    {"/": 2201,   "/healthz": 2880},
+  "helpdesk.example.internal":  {"/": 15330,  "/healthz": 2880},
+  "travel.example.internal":    {"/": 0,      "/healthz": 0},
+  "vendor.example.internal":    {"/": 3310,   "/healthz": 2880},
+  "audit.example.internal":     {"/": 1204,   "/healthz": 2880},
+  "reports.example.internal":   {"/": 702,    "/healthz": 2880},
+  "sso.example.internal":       {"/": 90233,  "/healthz": 2880},
+  "docs.example.internal":      {"/": 12044,  "/healthz": 2880},
+  "approvals.example.internal": {"/": 20110,  "/healthz": 2880},
+  "timesheet.example.internal": {"/": 40221,  "/healthz": 2880},
+  "expenses.example.internal":  {"/": 18003,  "/healthz": 2880},
+  "admin.example.internal":     {"/": 410,    "/healthz": 2880}
+}
