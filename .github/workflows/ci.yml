@@ -1,0 +1,119 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # The whole repository argues that these configs are valid and dangerous.
+      # Without the real binary that is just an assertion, so CI installs it.
+      - name: install nginx
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nginx
+          nginx -v
+
+      - name: dev tooling
+        run: pip install -r requirements-dev.txt
+
+      - name: certs for the fixtures
+        run: make certs
+
+      - name: no runtime dependencies
+        run: make deps-check
+
+      - name: lint
+        run: ruff check guard eval
+
+      # Gate 1, and the one that matters most. Every fixture must load in
+      # real nginx. If one stops passing, the claim "nginx is happy with all
+      # of these" is false and the repository is making things up.
+      - name: every fixture passes nginx -t
+        run: |
+          fail=0
+          for f in fixtures/baseline/nginx.conf fixtures/candidates/*.nginx.conf; do
+            if nginx -t -c "$PWD/$f" >/dev/null 2>&1; then
+              echo "ok   $f"
+            else
+              echo "FAIL $f"; nginx -t -c "$PWD/$f" 2>&1 | tail -2; fail=1
+            fi
+          done
+          exit $fail
+
+      - name: eval invariants
+        run: python eval/cases.py --check
+
+      - name: eval, printed in full
+        run: python eval/cases.py
+
+      # Gate 2. Exit codes are the interface in a deploy pipeline.
+      - name: a safe change exits 0
+        run: |
+          python guard/cli.py --current fixtures/baseline/nginx.conf \
+            --candidate fixtures/candidates/safe-addition.nginx.conf \
+            --no-color > /dev/null
+
+      - name: a breaking change exits 1
+        run: |
+          if python guard/cli.py --current fixtures/baseline/nginx.conf \
+               --candidate fixtures/candidates/dropped-blocks.nginx.conf \
+               --no-color > /dev/null; then
+            echo "a config dropping 17 applications exited 0; the gate does not gate"
+            exit 1
+          fi
+
+      # Gate 3. An empty or unparseable current config must refuse, not pass.
+      # Comparing against an empty route table would make every candidate look
+      # safe, which is the worst possible failure mode for this tool.
+      - name: an empty current config is refused
+        run: |
+          printf 'events {}\nhttp {}\n' > /tmp/empty.conf
+          python guard/cli.py --current /tmp/empty.conf \
+            --candidate fixtures/candidates/dropped-blocks.nginx.conf \
+            --no-color > /dev/null 2>&1
+          rc=$?
+          if [ "$rc" != "2" ]; then echo "expected exit 2, got $rc"; exit 1; fi
+          echo "refused, as it should"
+
+      # Gate 4. A log with no host information must refuse rather than
+      # attribute every request to one host.
+      - name: a hostless access log is refused
+        run: |
+          python - <<'PY'
+          import sys; sys.path.insert(0, "guard")
+          import tempfile, pathlib
+          from accesslog import NoHostInLog, read
+          p = pathlib.Path(tempfile.mkdtemp()) / "a.log"
+          p.write_text('10.0.0.1 - - [25/Dec/2026:10:00:00 +0530] "GET /x HTTP/1.1" 200 1 "-" "c"\n')
+          try:
+              read(p)
+          except NoHostInLog as e:
+              print("refused:", str(e)[:70])
+          else:
+              print("a hostless log was accepted")
+              sys.exit(1)
+          PY
+
+      - name: prometheus rules parse
+        run: |
+          python - <<'PY'
+          import yaml
+          d = yaml.safe_load(open("observability/proxy.rules.yml"))
+          names = {r.get("alert") for g in d["groups"] for r in g["rules"]}
+          assert "RouteGuardNotRunning" in names, names
+          assert "ProxyLostHosts" in names, names
+          for g in d["groups"]:
+              for r in g["rules"]:
+                  assert "expr" in r and r["expr"].strip(), r
+          print(f"{sum(len(g['rules']) for g in d['groups'])} rules ok")
+          PY
