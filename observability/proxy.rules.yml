@@ -1,0 +1,82 @@
+# Prometheus rules for a shared reverse proxy and its config gate.
+#
+# The first alert is not about traffic. It is about whether the gate ran. A
+# config check that silently stopped running looks exactly like a config check
+# that keeps passing, and the reload it was supposed to block goes out anyway.
+
+groups:
+  - name: route-guard-recording
+    interval: 1m
+    rules:
+      - record: route_guard:check_age_seconds
+        expr: time() - route_guard_last_check_timestamp_seconds
+
+      # Routes served now versus an hour ago. Catches a reload that went out
+      # without the gate, which is the case the gate itself cannot see.
+      - record: route_guard:route_delta_1h
+        expr: route_guard_routes{config="current"}
+              - (route_guard_routes{config="current"} offset 1h)
+
+      - record: route_guard:host_delta_1h
+        expr: route_guard_hosts{config="current"}
+              - (route_guard_hosts{config="current"} offset 1h)
+
+  - name: route-guard-alerting
+    rules:
+      - alert: RouteGuardNotRunning
+        expr: route_guard:check_age_seconds > 86400
+        for: 1h
+        labels:
+          severity: ticket
+        annotations:
+          summary: "No proxy config check in 24h"
+          description: >
+            Either nothing has deployed, or deploys are reloading nginx
+            without the gate. The second is the dangerous one and looks
+            identical from here. Check the pipeline still calls it before
+            nginx -s reload.
+
+      - alert: ProxyLostHosts
+        expr: route_guard:host_delta_1h < 0
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "{{ $value }} virtual host(s) disappeared from the proxy"
+          description: >
+            The running config serves fewer hosts than it did an hour ago and
+            no gate blocked it. On a shared proxy each host is somebody's
+            whole application, and nginx will have reloaded cleanly with no
+            dropped connections and no error in its log.
+
+      - alert: ProxyServing404Surge
+        expr: |
+          sum(rate(nginx_http_requests_total{status="404"}[5m]))
+            /
+          clamp_min(sum(rate(nginx_http_requests_total[5m])), 0.001)
+            > 0.25
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: "A quarter of proxy responses are 404"
+          description: >
+            The shape a dropped server block makes downstream: nginx healthy,
+            upstreams healthy, every probe green, and a quarter of real
+            requests hitting the default server instead of an application.
+            Compare the route count against the last known-good config.
+
+      # Deliberately a ticket. A gate that pages on its own findings gets
+      # bypassed, and a bypassed gate is worse than no gate because everyone
+      # believes it ran.
+      - alert: RouteGuardBlockingDeploys
+        expr: route_guard_breaking > 0
+        for: 30m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "A proxy config change has been blocked for 30m"
+          description: >
+            Somebody is sitting on a deploy. Either the change really does
+            remove a live route, or it is a decommission that needs --allow.
+            Both want a human; neither wants a page.
